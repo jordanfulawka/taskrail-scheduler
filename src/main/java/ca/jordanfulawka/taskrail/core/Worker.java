@@ -77,22 +77,22 @@ public class Worker {
         try {
             jobRunId = jobRunRepository.startRun(job.id(), job.attempts(), workerName);
             handlerRegistry.get(job.type()).handle(job.payload());
-            jobRepository.markSucceeded(job.id(), workerName, jobRunId);
+            jobRepository.markSucceeded(job.id(), workerName, jobRunId, job.attempts());
             System.out.println("ID " + job.id() + ": Job of type " + job.type() + " has completed");
         } catch (PermanentJobException e) {
             System.err.println("ID " + job.id() + ": Job of type " + job.type() + " has failed permanently. " + e.getMessage());
-            jobRepository.markFailed(job.id(), e.getMessage(), workerName, jobRunId);
+            jobRepository.markFailed(job.id(), e.getMessage(), workerName, jobRunId, job.attempts());
         } catch (RetryableJobException e) {
             if(job.attempts() < 3) {
                 System.err.println("ID " + job.id() + ": Job of type " + job.type() + " has failed temporarily. " + e.getMessage());
-                jobRepository.markPending(job.id(), e.getMessage(), workerName, jobRunId);
+                jobRepository.markPending(job.id(), e.getMessage(), workerName, jobRunId, job.attempts());
             } else {
                 System.err.println("ID " + job.id() + ": Job of type " + job.type() + " has failed temporarily too many times. Job set to failed " + e.getMessage());
-                jobRepository.markFailed(job.id(), e.getMessage(), workerName, jobRunId);
+                jobRepository.markFailed(job.id(), e.getMessage(), workerName, jobRunId, job.attempts());
             }
         } catch (Exception e) {
             System.err.println("ID " + job.id() + ": Job of type " + job.type() + " has had an unknown failure " + e.getMessage());
-            jobRepository.markPending(job.id(), e.getMessage(), workerName, jobRunId);
+            jobRepository.markPending(job.id(), e.getMessage(), workerName, jobRunId, job.attempts());
         }  finally {
             semaphore.release();
         }

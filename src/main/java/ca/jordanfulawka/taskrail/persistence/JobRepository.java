@@ -63,24 +63,30 @@ public class JobRepository {
     }
 
     @Transactional
-    public void markSucceeded(long id, String workerName, long jobRunId) {
-        jdbcTemplate.update("UPDATE jobs SET status = 'SUCCEEDED', updated_at = now()" +
-                " WHERE id = ? AND locked_by = ?", id, workerName);
-        jobRunRepository.updateRun(jobRunId, JobStatus.SUCCEEDED);
+    public void markSucceeded(long id, String workerName, long jobRunId, int attempts) {
+        int result = jdbcTemplate.update("UPDATE jobs SET status = 'SUCCEEDED', updated_at = now()" +
+                " WHERE id = ? AND locked_by = ? AND attempts = ? AND status = 'RUNNING'", id, workerName, attempts);
+        if(result == 1) {
+            jobRunRepository.updateRun(jobRunId, JobStatus.SUCCEEDED);
+        }
     }
 
     @Transactional
-    public void markFailed(long id, String lastError, String workerName, long jobRunId) {
-        jdbcTemplate.update("UPDATE jobs SET status = 'FAILED', updated_at = now(), last_error = ? " +
-                "WHERE id = ? and locked_by = ?", lastError, id, workerName);
-        jobRunRepository.updateRun(jobRunId, JobStatus.FAILED, lastError, "PERMANENT");
+    public void markFailed(long id, String lastError, String workerName, long jobRunId, int attempts) {
+        int result = jdbcTemplate.update("UPDATE jobs SET status = 'FAILED', updated_at = now(), last_error = ? " +
+                "WHERE id = ? and locked_by = ? AND attempts = ? AND status = 'RUNNING'", lastError, id, workerName, attempts);
+        if(result == 1) {
+            jobRunRepository.updateRun(jobRunId, JobStatus.FAILED, lastError, "PERMANENT");
+        }
     }
 
     @Transactional
-    public void markPending(long id, String lastError, String workerName, long jobRunId) {
-        jdbcTemplate.update("UPDATE jobs SET status = 'PENDING', run_at = now() + interval '1 second' * 2^attempts, updated_at = now(), last_error = ? " +
-                "WHERE id = ? and locked_by = ?", lastError, id, workerName);
-        jobRunRepository.updateRun(jobRunId, JobStatus.FAILED, lastError, "TEMPORARY");
+    public void markPending(long id, String lastError, String workerName, long jobRunId, int attempts) {
+        int result = jdbcTemplate.update("UPDATE jobs SET status = 'PENDING', run_at = now() + interval '1 second' * 2^attempts, updated_at = now(), last_error = ? " +
+                "WHERE id = ? and locked_by = ? AND attempts = ? AND status = 'RUNNING'", lastError, id, workerName, attempts);
+        if(result == 1) {
+            jobRunRepository.updateRun(jobRunId, JobStatus.FAILED, lastError, "TEMPORARY");
+        }
     }
 
     @Transactional
@@ -115,6 +121,16 @@ public class JobRepository {
                 "(SELECT id FROM jobs WHERE status = 'PENDING' AND run_at <= now() ORDER BY run_at, id LIMIT 1 " +
                 "FOR UPDATE SKIP LOCKED) RETURNING *", jobMapper, workerName);
         return jobList.stream().findFirst();
+    }
+
+    public boolean heartbeat(long id, String workerName, int attempts) {
+        int result = jdbcTemplate.update("""
+                UPDATE jobs
+                SET locked_until = now() + interval '30 seconds'
+                WHERE id = ? AND locked_by = ? AND attempts = ? AND status = 'RUNNING'
+                """, id, workerName, attempts);
+
+        return result == 1;
     }
 
 
